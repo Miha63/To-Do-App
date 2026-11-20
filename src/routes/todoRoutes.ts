@@ -1,12 +1,16 @@
+
 import { Router, Request, Response, NextFunction } from "express";
 
 import {
     createTodoSchema,
-    updateTodoSchema
+    updateTodoSchema,
+    todoIdSchema
 } from "../schemas/todoSchema";
 
 import { validate } from "../middleware/validate";
 import { prisma } from "../lib/prisma";
+import { Prisma } from "../generated/prisma/client";
+import { pagination } from "../middleware/pagination";
 
 const router = Router();
 
@@ -17,11 +21,43 @@ const router = Router();
 
 router.get(
     "/",
+    pagination,
     async (req: Request, res: Response, next: NextFunction) => {
         try {
-            const todos = await prisma.todo.findMany();
+            const { page, limit, skip } = res.locals.pagination;
 
-            res.json(todos);
+            const where = {
+                deletedAt: null
+            };
+
+            const [todos, totalTodos] = await Promise.all([
+                prisma.todo.findMany({
+                    where:{
+                        deletedAt: null
+                    },
+                    skip,
+                    take: limit,
+                    orderBy: {
+                        id: "asc"
+                    }
+                }),
+
+                prisma.todo.count({ where: { deletedAt: null } })
+            ]);
+
+            const totalPages = Math.ceil(totalTodos / limit);
+
+            return res.status(200).json({
+                data: todos,
+                pagination: {
+                    currentPage: page,
+                    limit,
+                    totalTodos,
+                    totalPages,
+                    hasNextPage: page < totalPages,
+                    hasPreviousPage: page > 1
+                }
+            });
         } catch (error) {
             next(error);
         }
@@ -33,28 +69,61 @@ router.get(
 // Pretraga zadataka po nazivu
 // ----------------------------------------
 
+// ----------------------------------------
+// GET /api/todos/search?name=...
+// Pretraga zadataka po nazivu
+// ----------------------------------------
+
 router.get(
     "/search",
+    pagination,
     async (req: Request, res: Response, next: NextFunction) => {
         try {
-            const name = req.query.name;
+            const name = String(req.query.name ?? "").trim();
 
-            if (typeof name !== "string" || !name.trim()) {
-                return res.status(400).json({
-                    error: 'Query parameter "name" is required'
-                });
-            }
+            const { page, limit, skip } = res.locals.pagination;
 
-            const todos = await prisma.todo.findMany({
-                where: {
-                    name: {
-                        contains: name.trim(),
-                        mode: "insensitive"
-                    }
+            const searchPattern =
+                `%${name.replace(/[\\%_]/g, "\\$&")}%`;
+
+            const whereClause = Prisma.sql`
+                "deletedAt" IS NULL
+                AND unaccent(lower(name))
+                    LIKE unaccent(lower(${searchPattern})) ESCAPE '\'
+            `;
+
+            const [todos, countResult] = await Promise.all([
+                prisma.$queryRaw`
+                    SELECT *
+                    FROM "Todo"
+                    WHERE ${whereClause}
+                    ORDER BY "id"
+                    LIMIT ${limit}
+                    OFFSET ${skip}
+                `,
+
+                prisma.$queryRaw<{ count: bigint }[]>`
+                    SELECT COUNT(*) AS count
+                    FROM "Todo"
+                    WHERE ${whereClause}
+                `
+            ]);
+
+            const totalTodos = Number(countResult[0].count);
+            const totalPages = Math.ceil(totalTodos / limit);
+
+            return res.status(200).json({
+                data: todos,
+                pagination: {
+                    currentPage: page,
+                    limit,
+                    totalTodos,
+                    totalPages,
+                    hasNextPage: page < totalPages,
+                    hasPreviousPage: page > 1
                 }
             });
 
-            res.json(todos);
         } catch (error) {
             next(error);
         }
@@ -63,42 +132,60 @@ router.get(
 
 // ----------------------------------------
 // GET /api/todos/completed
-// Vraća završene zadatke
+// Vraća završene ili nezavršene zadatke
 // ----------------------------------------
 
 router.get(
-    "/completed",
+    "/status",
+    pagination,
     async (req: Request, res: Response, next: NextFunction) => {
         try {
-            const todos = await prisma.todo.findMany({
-                where: {
-                    completed: true
+            const { page, limit, skip } = res.locals.pagination;
+
+            let completed: boolean;
+
+            if (req.query.completed === "true") {
+                completed = true;
+            } else if (req.query.completed === "false") {
+                completed = false;
+            } else {
+                return res.status(400).json({
+                    error: 'Query parameter "completed" must be true or false'
+                });
+            }
+
+            const where = {
+                completed,
+                deletedAt: null
+            };
+
+            const [todos, totalTodos] = await Promise.all([
+                prisma.todo.findMany({
+                    where,
+                    skip,
+                    take: limit,
+                    orderBy: {
+                        id: "asc"
+                    }
+                }),
+
+                prisma.todo.count({ where })
+            ]);
+
+            const totalPages = Math.ceil(totalTodos / limit);
+
+            return res.status(200).json({
+                data: todos,
+                pagination: {
+                    currentPage: page,
+                    limit,
+                    totalTodos,
+                    totalPages,
+                    hasNextPage: page < totalPages,
+                    hasPreviousPage: page > 1
                 }
             });
 
-            res.json(todos);
-        } catch (error) {
-            next(error);
-        }
-    }
-);
-
-// ----------------------------------------
-// GET /api/todos/incompleted
-// Vraća nezavršene zadatke
-// ----------------------------------------
-
-router.get(
-    "/incompleted",
-    async (req: Request, res: Response, next: NextFunction) => {
-        try {
-            const todos = await prisma.todo.findMany({
-                where: {
-                    completed: false
-                }
-            });
-
-            res.json(todos);
         } catch (error) {
             next(error);
         }
@@ -112,15 +199,17 @@ router.get(
 
 router.get(
     "/:id",
+    validate(todoIdSchema, "params"),
     async (
         req: Request<{ id: string }>,
         res: Response,
         next: NextFunction
     ) => {
         try {
-            const todo = await prisma.todo.findUnique({
+            const todo = await prisma.todo.findFirst({
                 where: {
-                    id: req.params.id
+                    id: req.params.id,
+                    deletedAt: null
                 }
             });
 
@@ -168,6 +257,7 @@ router.post(
 
 router.put(
     "/:id",
+    validate(todoIdSchema, "params"),
     validate(updateTodoSchema),
     async (
         req: Request<{ id: string }>,
@@ -175,21 +265,10 @@ router.put(
         next: NextFunction
     ) => {
         try {
-            const existingTodo = await prisma.todo.findUnique({
-                where: {
-                    id: req.params.id
-                }
-            });
-
-            if (!existingTodo) {
-                return res.status(404).json({
-                    error: "Todo not found"
-                });
-            }
-
             const updatedTodo = await prisma.todo.update({
                 where: {
-                    id: req.params.id
+                    id: req.params.id,
+                    deletedAt: null
                 },
                 data: {
                     name: req.body.name,
@@ -197,8 +276,18 @@ router.put(
                 }
             });
 
-            res.json(updatedTodo);
+            return res.status(200).json(updatedTodo);
+
         } catch (error) {
+            if (
+                error instanceof Prisma.PrismaClientKnownRequestError &&
+                error.code === "P2025"
+            ) {
+                return res.status(404).json({
+                    error: "Todo not found"
+                });
+            }
+
             next(error);
         }
     }
@@ -211,35 +300,35 @@ router.put(
 
 router.patch(
     "/:id/completed",
+    validate(todoIdSchema, "params"),
     async (
         req: Request<{ id: string }>,
         res: Response,
         next: NextFunction
     ) => {
         try {
-            const existingTodo = await prisma.todo.findUnique({
-                where: {
-                    id: req.params.id
-                }
-            });
-
-            if (!existingTodo) {
-                return res.status(404).json({
-                    error: "Todo not found"
-                });
-            }
-
             const updatedTodo = await prisma.todo.update({
                 where: {
-                    id: req.params.id
+                    id: req.params.id,
+                    deletedAt: null
                 },
                 data: {
                     completed: true
                 }
             });
 
-            res.json(updatedTodo);
+            return res.status(200).json(updatedTodo);
+
         } catch (error) {
+            if (
+                error instanceof Prisma.PrismaClientKnownRequestError &&
+                error.code === "P2025"
+            ) {
+                return res.status(404).json({
+                    error: "Todo not found"
+                });
+            }
+
             next(error);
         }
     }
@@ -252,40 +341,39 @@ router.patch(
 
 router.patch(
     "/:id/incompleted",
+    validate(todoIdSchema, "params"),
     async (
         req: Request<{ id: string }>,
         res: Response,
         next: NextFunction
     ) => {
         try {
-            const existingTodo = await prisma.todo.findUnique({
-                where: {
-                    id: req.params.id
-                }
-            });
-
-            if (!existingTodo) {
-                return res.status(404).json({
-                    error: "Todo not found"
-                });
-            }
-
             const updatedTodo = await prisma.todo.update({
                 where: {
-                    id: req.params.id
+                    id: req.params.id,
+                    deletedAt: null
                 },
                 data: {
                     completed: false
                 }
             });
 
-            res.json(updatedTodo);
+            return res.status(200).json(updatedTodo);
+
         } catch (error) {
+            if (
+                error instanceof Prisma.PrismaClientKnownRequestError &&
+                error.code === "P2025"
+            ) {
+                return res.status(404).json({
+                    error: "Todo not found"
+                });
+            }
+
             next(error);
         }
     }
 );
-
 // ----------------------------------------
 // DELETE /api/todos/:id
 // Brisanje zadatka
@@ -293,32 +381,35 @@ router.patch(
 
 router.delete(
     "/:id",
+    validate(todoIdSchema, "params"),
     async (
         req: Request<{ id: string }>,
         res: Response,
         next: NextFunction
     ) => {
         try {
-            const existingTodo = await prisma.todo.findUnique({
+            const deletedTodo = await prisma.todo.update({
                 where: {
-                    id: req.params.id
+                    id: req.params.id,
+                    deletedAt: null
+                },
+                data: {
+                    deletedAt: new Date()
                 }
             });
 
-            if (!existingTodo) {
+            return res.status(200).json(deletedTodo);
+
+        } catch (error) {
+            if (
+                error instanceof Prisma.PrismaClientKnownRequestError &&
+                error.code === "P2025"
+            ) {
                 return res.status(404).json({
                     error: "Todo not found"
                 });
             }
 
-            const deletedTodo = await prisma.todo.delete({
-                where: {
-                    id: req.params.id
-                }
-            });
-
-            res.json(deletedTodo);
-        } catch (error) {
             next(error);
         }
     }

@@ -1,0 +1,18 @@
+ .gitignore                                         |    6 [32m+[m
+ package-lock.json                                  | 3786 [32m++++++++++++++++++++[m
+ package.json                                       |   34 [32m+[m
+ .../migrations/20261023205628_init/migration.sql   |    8 [32m+[m
+ prisma/migrations/migration_lock.toml              |    3 [32m+[m
+ prisma/schema.prisma                               |   15 [32m+[m
+ prisma7.config.ts                                  |   13 [32m+[m
+ src/lib/prisma.ts                                  |   21 [32m+[m
+ src/lib/test-db.ts                                 |   28 [32m+[m
+ src/middleware/errorHandler.ts                     |   14 [32m+[m
+ src/middleware/logger.ts                           |   19 [32m+[m
+ src/middleware/validate.ts                         |   26 [32m+[m
+ src/routes/todoRoutes.ts                           |  327 [32m++[m
+ src/schemas/todoSchema.ts                          |   31 [32m+[m
+ src/server.ts                                      |   48 [32m+[m
+ src/swagger.ts                                     |  309 [32m++[m
+ tsconfig.json                                      |   14 [32m+[m
+ 17 files changed, 4702 insertions(+)
