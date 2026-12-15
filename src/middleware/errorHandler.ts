@@ -6,7 +6,7 @@ export const errorHandler = (
     res: Response,
     next: NextFunction
 ) => {
-    console.error("ERROR:", err);
+    req.log.error({ err }, "Greška pri obradi zahtjeva");
 
     res.status(500).json({
         error: "Internal server error"

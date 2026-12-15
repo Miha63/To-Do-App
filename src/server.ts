@@ -2,19 +2,24 @@ import express from "express";
 import cors from "cors";
 import swaggerUi from "swagger-ui-express";
 
-import todoRoutes from "./routes/todoRoutes";
-import { logger } from "./middleware/logger";
+import todoRoutes from "./modules/todos/todo.routes";
 import { errorHandler } from "./middleware/errorHandler";
 import { swaggerSpec } from "./swagger";
 
+import pinoHttp from "pino-http";
+import { logger } from "./lib/logger";
+import  helmet from "helmet";
+
+
 const app = express();
+app.use(helmet());
 
 const PORT = 3000;
 
 // Middleware
 app.use(cors());
 app.use(express.json());
-app.use(logger);
+app.use(pinoHttp({ logger }));
 
 // Swagger
 app.use(
@@ -38,11 +43,11 @@ app.use(errorHandler);
 
 // Start server
 app.listen(PORT, () => {
-    console.log(
+    logger.info({port: PORT},
         `Server is running on http://localhost:${PORT}`
     );
 
-    console.log(
+    logger.info(
         `Swagger: http://localhost:${PORT}/api-docs`
     );
 });

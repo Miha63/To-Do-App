@@ -9,8 +9,9 @@ datasource db {
 }
 
 model Todo {
-  id        String  @id @default(uuid())
-  name      String
-  completed Boolean @default(false)
-  deletedAt DateTime?
+  id         String    @id @default(uuid())
+  name       String
+  searchName String    @default(dbgenerated())
+  completed  Boolean   @default(false)
+  deletedAt  DateTime?
 }

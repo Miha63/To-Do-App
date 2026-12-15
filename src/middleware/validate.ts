@@ -3,9 +3,10 @@ import { ZodType } from "zod";
 
 type ValidationSource = "body" | "params" | "query";
 
-export const validate = (
-    schema: ZodType,
-    source: ValidationSource = "body"
+export const validate = <T>(
+    schema: ZodType<T>,
+    source: ValidationSource = "body",
+    onValid?: (data: T, req: Request, res: Response) => unknown
 ) => {
     return (
         req: Request,
@@ -26,6 +27,10 @@ export const validate = (
 
         if (source === "body") {
             req.body = result.data;
+        }
+
+        if (onValid) {
+            return onValid(result.data, req, res);
         }
 
         next();
