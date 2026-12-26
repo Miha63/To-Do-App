@@ -1,0 +1,17 @@
+
+generator client {
+  provider = "prisma-client"
+  output   = "../src/generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+model Todo {
+  id         String    @id @default(uuid())
+  name       String
+  searchName String    @default(dbgenerated())
+  completed  Boolean   @default(false)
+  deletedAt  DateTime?
+}
